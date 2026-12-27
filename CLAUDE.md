@@ -12,6 +12,12 @@ explains it in plain language, locates it in the viewport. Fixes are opt-in and 
 - Add-in lives in `GeometryCheck/` (folder, .py, .manifest names must match).
 - Checks: `GeometryCheck/checks/<category>/*.py`, registered in `checks/registry.py`.
 - Fixtures + assertions: `tests/run_fixtures.py`, run inside Fusion (Fusion MCP `script` tool works).
+- `geometry_check_mcp.py` drives the engine through the Fusion MCP without loading the add-in: scan, locate,
+  fix, ignore/restore, fixtures. It is outside `GeometryCheck/`, so changes to it don't bump the version.
+  `autofix()` fixes what is fairly certain (a fix exists, the geometry is not held, off-square <= 0.1 deg,
+  verified) and saves the result as a new file, so the original is never saved over. `report()` numbers
+  findings per sketch (`pin`), and `apply()` takes keys or those numbers.
+- Offline check: `python3 tests/test_pins.py`.
 
 ## Fusion API pitfalls (learned the hard way)
 
@@ -39,6 +45,22 @@ explains it in plain language, locates it in the viewport. Fixes are opt-in and 
 
 - Grid broadphase can miss a pair at exactly the tolerance (float rounding); in an A-B-C-D chain of
   off-square lines, the middle lines are reported twice.
+- Locate overlay: on one real sketch the red overlay did not show in the viewport
+  (selection highlight did). Looks occluded by the body; a larger camera-ward lift did not fix it.
+  `geometry_check_mcp.show()` solves it by assigning `CustomGraphicsShowThroughColorEffect` as the lines'
+  `color` (there is no `showThrough` property on lines; setting one silently does nothing). Not yet
+  ported to `engine/highlight.py`.
+- **First run on a real design (2026-11-12): most offered fixes were refused by Fusion.** Of 31
+  attempted, 4 applied, 2 more resolved as a side effect, 25 were refused (`VCS_SKETCH_OVER_CONSTRAINTS`
+  or `VCS_SKETCH_SOLVING_FAILED`), nothing changed for those. Causes to fix in the engine, in order:
+  1. Checks report on, and offer fixes for, geometry that is projected (`isReference`) or already fully
+     constrained. `geometry_check_mcp._row` flags these as `held`; the engine should not offer `fix`
+     there and should say the problem is inherited from the model.
+  2. A9 "touching but not joined" misses indirect joins (both ends tied to a third point or a projected
+     curve), so a direct Coincident is redundant and refused.
+  3. No noise floor: A8 reports 0.000002 deg and A9 reports "7e-15 mm apart ... may not be closed".
+     `_row` marks these `noise`; the checks should use the "touch" wording / skip them.
+  4. `fix_all` re-finds targets by check + sketch + place because keys can change after an edit.
 - A8 T-junctions: the corner pass only pairs lines sharing/nearly-sharing an endpoint; a line ending
   mid-way along another isn't a corner yet.
 - A8 pass 3: lines neither near the square grid nor touching another line are not compared yet.
